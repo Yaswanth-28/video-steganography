@@ -373,4 +373,4 @@ All 10 pass with Python 3.13, numpy 2.5.3, scipy 1.18.1 and scikit-image 0.26.0 
 
 ## Citation
 
-Dara Yaswanth, Manish Gond, Priyanka Biswas and Nirmalya Kar, "Confidence-Weighted Decoding and Frame-Diverse Interleaving for Keyed DCT-Domain QIM Video Steganography Under HEVC Recompression," Dept. of CSE, NIT Agartala, Tripura, India. *(Add venue and year when published.)*
+Dara Yaswanth, Manish Gond, Priyanka Biswas and Nirmalya Kar, "Confidence-Weighted Decoding and Frame-Diverse Interleaving for Keyed DCT-Domain QIM Video Steganography Under HEVC Recompression," Dept. of CSE, NIT Agartala, Tripura, India.
