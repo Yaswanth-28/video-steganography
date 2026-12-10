@@ -1,0 +1,33 @@
+{
+  "created_utc": "2026-11-18T07:58:21.750969+00:00",
+  "settings": {
+    "video": [],
+    "demo_synthetic": true,
+    "frames": 32,
+    "size": 192,
+    "bpf": 50,
+    "seed": [
+      7,
+      11,
+      23
+    ],
+    "step": 256.0,
+    "message_bits": 288,
+    "codec": "libx265",
+    "crfs": [
+      25,
+      28
+    ],
+    "ffmpeg": "ffmpeg",
+    "out": "/mnt/data/paper_work/three_seed_synthetic"
+  },
+  "methods": [
+    "random+majority",
+    "frame_diverse+majority",
+    "random+confidence",
+    "frame_diverse+confidence"
+  ],
+  "warning": "Experimental evaluation only; neither superiority nor algorithmic novelty has been established. Synthetic test clips are NOT publishable evidence. Hold out test clips for final results.",
+  "core_sha256": "41810d4e3ca0a2e22126e45082d1574d677ef2fb33a6a372021834fb1381dd8a",
+  "novel_qim_sha256": "2a2cdd913af5b2d54b4c3904b1f1fc97b71edb7f71367caa07cbc8d20d098cd2"
+}

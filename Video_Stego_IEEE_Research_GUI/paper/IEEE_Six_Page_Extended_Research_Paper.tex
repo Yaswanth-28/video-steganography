@@ -1,0 +1,300 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,booktabs,array,multirow,graphicx,cite,url,xcolor}
+\usepackage{microtype}
+\usepackage{balance}
+\graphicspath{{assets/}}
+\newcommand{\BER}{\operatorname{BER}}
+\newcommand{\ind}{\mathbb{1}}
+\title{Keyed DCT--QIM Video Steganography Under HEVC: A Reproducible Pilot Study of Frame-Diverse Interleaving and Confidence Decoding}
+\author{\IEEEauthorblockN{Author details to be added before submission}\\\IEEEauthorblockA{Department, institution, contact details to be added}}
+\begin{document}
+\maketitle
+\begin{abstract}
+Reliable recovery of concealed information after lossy video recompression remains challenging because prediction and quantization disturb transform-domain carriers. This work expands a keyed, fixed-site discrete cosine transform--quantization index modulation (DCT--QIM) pilot into a controlled study of two implementable receiver/channel-design extensions: frame-diverse placement of repeated bits and nearest-lattice confidence-weighted decoding. The original natural-video experiment embeds 288 useful bits and a CRC-32 into 1,600 physical carriers across 32 luminance frames. On Akiyo, Foreman, and Coastguard, its pooled message bit error rates (BERs) are 0.077\% at H.265/HEVC CRF 25 and 3.009\% at CRF 28, with mean embedding PSNR of 38.41 dB; strict exact-and-CRC recovery is 7/9 and 0/9 trials, respectively. A separate three-seed \emph{synthetic development experiment} isolates the proposed changes at equal payload, redundancy, and codec settings. At CRF 28, random interleaving with majority decoding yields 29/864 message errors, versus 21/864 with confidence decoding; the combined frame-diverse/confidence method yields 23/864. None of the four variants recovers a complete synthetic message at CRF 28. These results support a transparent implementation and failure analysis, not a demonstrated universal robustness gain, covert security guarantee, or established algorithmic novelty.
+\end{abstract}
+\begin{IEEEkeywords}
+Video steganography, DCT, quantization index modulation, HEVC, interleaving, confidence decoding, ablation study.
+\end{IEEEkeywords}
+
+\section{Introduction}
+Digital-video steganography modifies a cover sequence to convey a secondary message while attempting to limit visible change and statistical detectability. Three goals recur: payload capacity, imperceptibility, and recoverability under a specified processing channel. They are not interchangeable. A method can achieve high peak signal-to-noise ratio (PSNR) and still be statistically detectable, or attain a small average bit error rate (BER) and fail to return even one fully intact packet. Contemporary surveys emphasize that evaluation must distinguish embedding domains, system models, and threat assumptions rather than treating all methods as comparable \cite{lachner2026,tew2014}.
+
+Recompression is a particularly useful stress test. A stego sequence formed by modifying spatial 8$\times$8 DCT coefficients is subsequently subjected to the inter-/intra-prediction, transform, quantization, and in-loop processing of H.265/HEVC \cite{sullivan2012}. A DCT coefficient recovered from the decoded video generally differs from its precompression value, even when the encoder does not change frame dimensions or order. A fixed coefficient schedule avoids the additional risk of content-dependent carrier-selection disagreement, but cannot eliminate coefficient corruption.
+
+The starting point is a previously evaluated scalar DCT--QIM pipeline: keyed carrier positions, a fivefold repetition code, packet CRC-32, and known receiver synchronization. In that study, stronger QIM lowered BER at the price of pixel-domain distortion; motion-oriented coefficient reinforcement did not reliably outperform count-matched random reinforcement. Importantly, exact packet recovery at CRF 28 was zero in nine trials despite a pooled BER near 3\%. This motivates investigating the \emph{distribution} of repeated carriers across frames and the \emph{information discarded} by hard-decision voting.
+
+Our contribution is deliberately bounded. First, we describe a reproducible evaluation baseline and its decoding assumptions. Second, we implement a frame-diverse interleaver and a signed QIM-distance decoder, each of which builds on established interleaving and soft-decision principles. Third, we report a four-way controlled synthetic development ablation, preserving the measured natural-video baseline separately. Finally, we identify what additional evidence is necessary before a stronger novelty or deployment claim is defensible. We do not claim that either general technique was first introduced here.
+
+\section{Related Work and Research Gap}
+\subsection{QIM and compression-resistant information hiding}
+Chen and Wornell established quantization index modulation (QIM) as a class of information-embedding methods that represent message symbols by different quantizer sets \cite{chen2001}. Spread-spectrum embedding, exemplified by Cox \emph{et al.} \cite{cox1997}, uses a different signal-modulation principle. Both are relevant foundations, but theoretical properties of particular channel models do not automatically transfer to a pipeline that reconstructs 8-bit frames and passes them through a modern video codec. HEVC employs signal-dependent prediction and rate--distortion optimization \cite{sullivan2012}; therefore, success should be measured after a fully specified codec round trip.
+
+A large portion of video-hiding literature instead changes compressed-domain syntax or decisions. Tew and Wong surveyed H.264/AVC hiding at several coding representations \cite{tew2014}, while a newer critical video-steganography survey distinguishes signal-domain, prediction-domain, residual-domain, and lossless-domain embedding \cite{lachner2026}. Our technique is \emph{embed-before-encode}, operating on decoded luminance images. This choice simplifies reproduction and makes the codec an explicit attack channel; it must not be described as native HEVC bitstream embedding. Reversible-data-hiding work has another objective---exact recovery of the original cover---which our lossy QIM method does not provide \cite{rdh2024}.
+
+\subsection{Coding, decision confidence, and detectability}
+Repetition codes provide elementary protection against isolated symbol errors, but incur a fixed overhead. Interleaving can separate adjacent channel errors; however, it cannot remove errors or promise independence. Similarly, a hard QIM bit detector discards the difference between a coefficient that is extremely close to a lattice and one that lies near a decision boundary. Summing signed lattice-distance margins is a heuristic soft decision, not a calibrated posterior probability or maximum-likelihood detector. These distinctions motivate the controlled modifications tested in this study.
+
+Steganography also entails a detection problem separate from payload recovery. Work on high-dimensional steganographic models illustrates why visual quality alone is insufficient to claim undetectability \cite{pevny2010}. PSNR and structural similarity (SSIM) characterize fidelity, not the probability that a modern steganalyzer can distinguish cover from stego \cite{wang2004}. Thus this paper uses the term \emph{compression resilience} for recovery under an explicitly defined HEVC channel, rather than asserting covert security.
+
+\begin{table}[t]
+\caption{Scope Relative to Established Research Directions}
+\label{tab:scope}
+\centering\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{p{.22\columnwidth}p{.30\columnwidth}p{.32\columnwidth}}
+\toprule
+\textbf{Direction} & \textbf{Representative prior work} & \textbf{What is evaluated here}\\
+\midrule
+QIM theory & Quantizer lattice embedding \cite{chen2001} & Fixed scalar DCT lattice\\
+Codec integration & HEVC structure \cite{sullivan2012}; AVC hiding \cite{tew2014} & Encode--decode resilience, not bitstream hiding\\
+Perceptual quality & SSIM \cite{wang2004} & PSNR; SSIM for synthetic test\\
+Statistical secrecy & Steganographic models \cite{pevny2010} & \emph{Not tested}: no steganalysis\\
+Video surveys & System-model taxonomy \cite{lachner2026} & Reproducible pilot and controls\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Baseline System and Channel Model}
+\subsection{Cover, keyed sites, and payload budget}
+Each experiment uses the first $T=32$ decoded video frames, resized to $192\times192$, represented by the 8-bit luminance (Y) plane. Every frame has $24\times24=576$ disjoint $8\times8$ blocks. A key-seeded pseudorandom generator selects $B=50$ distinct blocks per frame and embeds one bit in the DCT coefficient indexed by $(1,2)$ of each chosen block. Carrier locations are derived from the key, frame position, and dimensions; neither motion estimation nor a received cover is required. The receiver nevertheless must be given the key, payload length, and aligned frame sequence.
+
+For $P=288$ message bits, append CRC-32 to obtain $P_c=320$ packet bits. Repeat each bit $R=5$ times, producing $N_c=1{,}600$ coded bits. These occupy exactly $TB=32\cdot50=1{,}600$ physical sites. The useful payload is 9 bits/frame; the physical embedding rate is 50 bits/frame, or $50/576=8.68\%$ of available blocks. Across all luminance pixels, the effective information rate is $288/(32\cdot192^2)\approx2.44\times10^{-4}$ useful bits/pixel. These low rates make direct capacity comparisons with other systems inappropriate without normalizing payload and compression.
+
+\subsection{Scalar QIM embedding and extraction}
+For a scalar DCT coefficient $x$, packet bit $b\in\{0,1\}$, and quantization step $\Delta$, define
+\begin{equation}
+Q_b(x)=\Delta\,\operatorname{round}\!\left(\frac{x-b\Delta/2}{\Delta}\right)+\frac{b\Delta}{2}.
+\label{eq:qim}
+\end{equation}
+The two reconstruction lattices are separated by $\Delta/2$. After replacing the coefficient, the inverse DCT reconstructs the modified image block; values are rounded and clipped to the valid 8-bit range. A decoded coefficient $y$ is assigned to the nearest lattice:
+\begin{equation}
+\hat b=\arg\min_{b\in\{0,1\}} d_b(y),\quad d_b(y)=\left|y-Q_b(y)\right|.
+\label{eq:hard}
+\end{equation}
+The fixed baseline uses $\Delta=256$, selected after preliminary step-size exploration. This is \emph{development-set selection}, not an untouched held-out optimum; deployment at a different resolution, bit depth, codec, or source distribution may need a different step.
+
+\subsection{Channel, decoding, and success conditions}
+The baseline performs the cycle $Y\to\widehat Y\to\mathcal{C}_{\mathrm{HEVC}}(\widehat Y)\to\widetilde Y$, where $Y$ is the cover, $\widehat Y$ is the stego luminance, and $\widetilde Y$ is the decoded, compressed luminance. FFmpeg encodes YUV420p with neutral chroma through \texttt{libx265} (medium preset, 24 frames/s), then decodes. The original tests use CRFs 25 and 28. The receiver extracts 1,600 lattice decisions, reverses the interleaver, takes majority votes across five copies, and checks the recovered packet's CRC. CRC is an \emph{error-detection} mechanism, not encryption or a message authentication code.
+
+\begin{figure}[t]
+\centering
+\fbox{\parbox{.92\columnwidth}{\centering\footnotesize
+\textbf{Sender:} 288-bit message $+$ CRC-32\\[2pt]
+$\downarrow$ Repeat each bit five times ($1600$ carriers)\\[2pt]
+$\downarrow$ Keyed interleaver (random or frame-diverse)\\[2pt]
+$\downarrow$ Keyed 8$\times$8 DCT sites, scalar QIM, inverse DCT\\[2pt]
+\rule{.87\columnwidth}{.3pt}\\[-1pt]
+\textbf{Channel:} HEVC encode $\rightarrow$ decode\\[1pt]
+\rule{.87\columnwidth}{.3pt}\\[-1pt]
+\textbf{Receiver:} known key, length, and aligned frames\\[2pt]
+$\downarrow$ DCT extraction, hard bits $+$ lattice margins\\[2pt]
+$\downarrow$ Deinterleave, majority or confidence vote\\[2pt]
+$\downarrow$ Message $+$ CRC check $\rightarrow$ BER / exact recovery}}
+\caption{Common evaluation pipeline. The two modified processing steps are independently ablated; no blind synchronization is implemented.}
+\label{fig:pipeline}
+\end{figure}
+
+The useful-message BER is
+\begin{equation}
+\BER=\frac{1}{P}\sum_{i=1}^{P}\ind[\hat m_i\neq m_i], \quad P=288.
+\label{eq:ber}
+\end{equation}
+Strict recovery requires \emph{both} all 288 message bits to match and the recovered CRC to validate. A BER of 3\% may conceal complete failure on this stricter metric. Embedding PSNR is measured against the \emph{uncompressed} stego sequence:
+\begin{equation}
+\mathrm{PSNR}_{\mathrm{emb}}=10\log_{10}\!\left(\frac{255^2}{\operatorname{MSE}(Y,\widehat Y)}\right).
+\label{eq:psnr}
+\end{equation}
+Compression-channel distortion $\operatorname{MSE}(Y,\widetilde{Y})$ must be reported separately, and neither PSNR alone nor correct CRC establishes invisibility or secrecy.
+
+\section{Implemented Experimental Extensions}
+\subsection{Frame-diverse repetition mapping}
+The original interleaver randomly permutes the 1,600 coded positions. This can place multiple copies of a bit in one frame. The extension imposes a temporal-diversity constraint without increasing packet length or changing the scalar QIM operator. Let $\pi$ be a key-derived permutation of frame indices $\{0,\ldots,T-1\}$. For packet-bit index $g$ and repeat index $j$, allocate the copy to
+\begin{equation}
+ t_{g,j}=\pi\!\left((Rg+j)\bmod T\right),\;j=0,\ldots,R-1.
+\label{eq:diverse}
+\end{equation}
+For $T\ge R=5$, the five copies of any single bit occupy distinct frames; a separate key-derived permutation assigns local block sites. With the experimental $T=32$, $P_c=320$, and $B=50$, exactly 50 copies are placed per frame. The schedule depends on key and public geometry, not on extracted motion, so both parties can regenerate it without a receiver-side content detector. This design targets clustered temporal damage, but could be counterproductive if the original channel errors are already dispersed or if the deterministic allocation encounters unfavorable frame content.
+
+\subsection{Nearest-lattice confidence decoding}
+Rather than discard the coefficient's position relative to both QIM lattices, compute a normalized signed margin:
+\begin{equation}
+ s(y)=\frac{d_0(y)-d_1(y)}{d_0(y)+d_1(y)+\epsilon},\quad \epsilon>0.
+\label{eq:margin}
+\end{equation}
+The sign favors bit 1 when positive, and the magnitude reflects relative closeness to one of the two candidate lattices. For the five recovered coefficients for packet bit $g$, use
+\begin{equation}
+\widehat u_g=\ind\!\left[\sum_{j=0}^{R-1} s(y_{g,j})>0\right].
+\label{eq:vote}
+\end{equation}
+Ties are decoded as zero. The method adds no trained network and requires only five signed scores per packet bit. Its margins are \emph{not} calibrated likelihood ratios, particularly under nonlinear rounding, clipping, spatial prediction, and HEVC quantization. It is better described as \emph{confidence-weighted heuristic decoding} than as optimal probabilistic decoding.
+
+\subsection{Implementation invariants and ablation logic}
+Four configurations isolate the choices: A (random/majority), B (frame-diverse/majority), C (random/confidence), and D (frame-diverse/confidence). All share the same keyed 8$\times$8 block schedule, DCT coefficient, packet construction, repetition factor, carrier count, and QIM step. For each interleaver, both decoders are evaluated on the \emph{same compressed video}, eliminating a possible compression-run confound. Changing interleaving can still alter the stego image and hence the encoded bitstream. Therefore, A versus B is not simply a receiver-only change, while A versus C compares decoders for an identical stego sequence. Ten automated implementation tests passed, including interleaver and GUI integration checks; passing tests does not substitute for a held-out quality study.
+
+\section{Experimental Protocol and Evidence Status}
+\subsection{Measured natural-video baseline}
+The original pilot used three named benchmark sequences---Akiyo, Foreman, and Coastguard---with three seeds (7, 11, 23), 32 frames per sequence, $192\times192$ luminance, and $\Delta=256$. Its results provide an auditable natural-content baseline, with nine independent video--seed trial configurations \emph{per CRF}. Because the step was tuned using some of these sources, the experiment is not an unbiased generalization estimate. The extension has not been run on this identical natural-video corpus in the present package, so the two data blocks must \emph{not} be pooled or used to claim an across-dataset improvement.
+
+\subsection{Separate synthetic development ablation}
+The additional benchmark generates one procedural panning scene (\texttt{synthetic\_pan\_DEV\_ONLY}) and evaluates seeds 7, 11, and 23 at both CRFs. It reuses $T=32$, $192\times192$ luminance, 50 carriers/frame, 288 message bits, $\Delta=256$, five repetitions, and \texttt{libx265}. All variants pass a preliminary lossless extraction check. We report results aggregated over 864 message-bit observations per method and CRF, plus the count of strict exact-and-CRC recoveries across three trials. The synthetic scene is useful for debugging and paired ablation but is not a natural-video benchmark or a valid substitute for held-out content.
+
+\begin{table}[t]
+\caption{Provenance and Comparability of Results}
+\label{tab:provenance}
+\centering\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{p{.25\columnwidth}p{.25\columnwidth}p{.32\columnwidth}}
+\toprule
+\textbf{Evidence block} & \textbf{Material / trials} & \textbf{Permitted inference}\\
+\midrule
+Original pilot & 3 natural videos $\times$ 3 seeds / CRF & Baseline HEVC response; parameter-tuning bias remains\\
+Extension ablation & 1 synthetic scene $\times$ 3 seeds / method / CRF & Implementation and within-scene comparisons only\\
+Unperformed tests & Unseen videos, codecs, frame loss, steganalysis & No performance or security claim\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Analysis criteria and threats to inference}
+Message BER counts errors in the useful 288-bit payload; a valid decoded CRC does not by itself demonstrate a correct message unless the reference payload also matches. Strict success is a per-packet statistic, whereas bit errors share sources, frame content, and code redundancy and should not be treated as independent Bernoulli samples for overconfident intervals. Meaningful future uncertainty estimates should resample \emph{videos} as the main independent unit, report per-video outcomes, and use paired comparisons with the same messages and seeds. SSIM is included for synthetic development fidelity \cite{wang2004}, but perceptual evaluation and steganalysis require separate study.
+
+\section{Results and Analysis}
+\subsection{Original natural-video HEVC outcomes}
+Table~\ref{tab:natural} reproduces the natural-video pilot's message BER and exact-recovery results. Across 2,592 useful bits per CRF, only 2 bits are erroneous at CRF 25; nonetheless two of nine packets fail the strict criterion. At CRF 28, 78 bits are erroneous and zero packets pass. Akiyo is most vulnerable at CRF 28 (6.250\% BER); Coastguard is least vulnerable in these tests (0.810\%). Such differences are plausible under content-dependent prediction and distortion, but three clips cannot establish a general motion or texture ordering.
+
+\begin{table}[t]
+\centering
+\caption{Natural-Video Baseline: $\Delta=256$, Three Seeds}
+\label{tab:natural}
+\setlength{\tabcolsep}{3.4pt}\footnotesize
+\begin{tabular}{lrrrr}
+\toprule
+ & \multicolumn{2}{c}{\textbf{BER (\%)}} & \multicolumn{2}{c}{\textbf{Exact+CRC}}\\
+\textbf{Sequence} & \textbf{CRF 25} & \textbf{CRF 28} & \textbf{25} & \textbf{28}\\
+\midrule
+Akiyo & 0.116 & 6.250 & 2/3 & 0/3\\
+Foreman & 0.116 & 1.968 & 2/3 & 0/3\\
+Coastguard & 0.000 & 0.810 & 3/3 & 0/3\\
+\midrule
+Pooled & 0.077 & 3.009 & 7/9 & 0/9\\
+\bottomrule
+\end{tabular}
+\vspace{1mm}
+\parbox{.98\columnwidth}{\footnotesize Total message errors: 2/2,592 at CRF 25 and 78/2,592 at CRF 28; mean cover-to-stego luminance PSNR: 38.41 dB.}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=.96\columnwidth]{v5_ber_by_video.pdf}
+\caption{Original natural-video baseline: message BER by sequence and compression strength, pooled over three seeds.}
+\label{fig:natural}
+\end{figure}
+
+\subsection{QIM step-size and coding controls}
+The seed-7 precursor sweep with $\Delta\in\{192,224,256\}$ illustrates a sharp robustness--distortion trade-off (Table~\ref{tab:sweep}). At CRF 28, changing $\Delta$ from 192 to 256 reduced pooled message BER from 14.120\% to 2.662\%, while mean embedding PSNR declined from 40.89 to 38.28 dB. This does not prove that 256 is globally optimal; the observation is constrained to the three tuning videos and the selected code.
+
+\begin{table}[t]
+\caption{Preliminary QIM Step Sweep (Seed 7 Only)}
+\label{tab:sweep}
+\centering\footnotesize
+\begin{tabular}{rrrr}
+\toprule
+$\Delta$ & \textbf{CRF 25 BER (\%)} & \textbf{CRF 28 BER (\%)} & \textbf{PSNR (dB)}\\
+\midrule
+192 & 1.273 & 14.120 & 40.89\\
+224 & 0.231 & 6.829 & 39.51\\
+256 & 0.116 & 2.662 & 38.28\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The earlier coding pilot at $\Delta=192$ gave 122/864 errors (14.12\%) using fivefold repetition at CRF 28, versus 391/864 (45.25\%) with a rate-1/2 convolutional variant. The latter actually embedded 652 coded bits and 948 filler bits, rather than 1,600 repeated data bits, so this is \emph{not} a fair equal-protection comparison and does not show intrinsic repetition-code superiority. In a different motion-reinforcement pilot (CRF 28, $\Delta=192$, 320 useful bits per trial), the unreinforced, motion-guided, and count-matched random versions produced 15.729\%, 12.083\%, and 12.176\% BER. The motion--random difference was only 0.093 percentage points, with nonidentical PSNR values. Accordingly, motion reinforcement was not retained in the baseline; the present extension instead addresses placement and decoding.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=.96\columnwidth]{v5_step_tradeoff.pdf}
+\caption{Seed-7 step sweep: increased QIM strength reduces BER but lowers embedding PSNR. Curves were used during development, not as held-out evaluation.}
+\label{fig:sweep}
+\end{figure}
+
+\subsection{Four-way synthetic development ablation}
+Table~\ref{tab:ablation} reports the additional procedural-video results. Under CRF 25, all methods have zero useful-message errors except B, for which one message bit is wrong and only two of three packets recover exactly. Under CRF 28, no method achieves exact recovery. Comparing A with C on the \emph{same compressed random-interleaved sequences} reduces the error count from 29 to 21 out of 864 useful bits (3.356\% to 2.431\%); comparing B with D reduces 36 to 23 errors (4.167\% to 2.662\%). These are development observations on a single synthetic scene, not a statistically validated improvement on realistic videos.
+
+\begin{table}[t]
+\caption{Synthetic Development Ablation: One Scene, Three Seeds}
+\label{tab:ablation}
+\centering\footnotesize
+\setlength{\tabcolsep}{3.3pt}
+\begin{tabular}{llrrrr}
+\toprule
+\textbf{ID} & \textbf{Interleave / decode} & \multicolumn{2}{c}{\textbf{Errors / 864}} & \multicolumn{2}{c}{\textbf{Exact+CRC}}\\
+ & & \textbf{25} & \textbf{28} & \textbf{25} & \textbf{28}\\
+\midrule
+A & Random / majority & 0 & 29 & 3/3 & 0/3\\
+B & Diverse / majority & 1 & 36 & 2/3 & 0/3\\
+C & Random / confidence & 0 & 21 & 3/3 & 0/3\\
+D & Diverse / confidence & 0 & 23 & 3/3 & 0/3\\
+\bottomrule
+\end{tabular}
+\vspace{1mm}
+\parbox{.98\columnwidth}{\footnotesize CRF 28 BERs: A 3.356\%, B 4.167\%, C 2.431\%, D 2.662\%. Mean embedding PSNR: 38.60 dB (random) versus 38.60 dB (diverse; both rounded); SSIM: approximately 0.9888 for both. \textbf{Development-only synthetic results.}}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=.98\columnwidth]{synthetic_ablation.pdf}
+\caption{Synthetic-only four-way ablation. The decoder comparison is paired within each interleaver; all CRF-28 exact packet recoveries are 0/3.}
+\label{fig:ablation}
+\end{figure}
+
+Frame diversity alone is not a demonstrated improvement here: B has seven \emph{more} CRF-28 errors than A, and the combined D has two more errors than C. Although C and D reduce errors relative to their matching majority decoders, all four have a zero strict-success rate at the stronger compression setting. The substantial loss of exact-message reliability despite modest BER demonstrates why headline BER is insufficient for complete-message applications.
+
+
+\section{Reliability Mechanisms and Design Implications}
+\subsection{Why repetition may not repair HEVC errors}
+For illustration, suppose the $R=5$ physical copies of a packet bit have identical independent hard-decision error probability $q$. Majority decoding fails whenever at least three copies are wrong:
+\begin{equation}
+P_{\mathrm{maj}}(q)=\sum_{k=3}^{5}\binom{5}{k}q^k(1-q)^{5-k}.
+\label{eq:majority}
+\end{equation}
+This textbook calculation clarifies what repetition can theoretically achieve when copy errors are sufficiently separated. It is \emph{not} an empirical model of the current HEVC channel. Each frame contains many spatially related blocks, and predictive coding can couple distortions across neighboring frames. A decoder that sees five copies from different frames may still experience correlated losses. The proper object of investigation is not merely the marginal physical-bit error probability but the joint distribution of errors among the copies of a packet bit.
+
+The distinction matters for the interleaver. The original random permutation may place two or more copies in the same frame. Frame-diverse mapping guarantees distinct frame indices but cannot guarantee independent quantization outcomes: frame-to-frame prediction can propagate errors, and a difficult texture or quantizer decision can persist over time. Moreover, forcing each copy into a different frame changes which actual image blocks are modified. The encoded HEVC video therefore changes as a function of placement, even if useful payload, step size, and number of sites are held fixed. A fair placement study should report both the paired bit errors and the resulting embedding/codec distortion, and should characterize burst lengths at the \emph{coded-bit} level.
+
+\subsection{The packet-success metric magnifies small residual errors}
+Let $e_g$ indicate an error in decoded packet bit $g$, including the CRC field. For this experiment the strict packet event is $\bigcap_{g=1}^{320}\{e_g=0\}$, together with a valid CRC. Under the \emph{illustrative, generally false} assumption that packet-bit errors are independent with rate $p$, the probability of error-free packet recovery would be $(1-p)^{320}$. In real video, packet errors are correlated and the reported message BER omits the 32 decoded CRC bits, so inserting the observed message BER into this formula would not yield a justified success probability. The formula instead explains the qualitative gap: very few residual errors are enough to make an entire message fail.
+
+A useful diagnostic for future work is therefore a \emph{packet-level} error profile: number of failed packet bits, errors among the CRC bits, number of frames with high coded-bit error density, and distribution of confidence margins for correct and incorrect extracted bits. When the CRC fails, an investigator should not automatically label the entire payload wrong; when the CRC passes, the reference-message comparison remains a separate verification step. Reporting both criteria prevents a weak average BER from being mistaken for dependable message delivery.
+
+\subsection{Computational and experimental implications}
+Frame-diverse allocation is a deterministic mapping of $RP_c$ coded positions into available sites. Once a keyed frame permutation and per-frame site order are constructed, allocation requires work linear in the physical carrier count. Confidence decoding replaces five hard-bit votes with five normalized distance margins and a sum per packet bit; it also has linear cost in the number of received carriers. The block DCT, inverse DCT, and codec round trip remain the dominant processing stages in the end-to-end workflow. These are asymptotic implementation observations only; no timed runtime or battery-consumption advantage was measured, and no such speedup is claimed.
+
+Finally, joint BER and quality reporting should be understood as a \emph{trade-off surface}, not a single score. Increasing $\Delta$ enlarges the lattice separation yet can raise visual distortion. Similarly, distributing repetitions may reduce some kinds of local damage while increasing codec perturbation elsewhere. A convincing improvement would preserve the useful payload and physical budget, maintain acceptable PSNR/SSIM, and raise the \emph{frequency of exact CRC-verified packet recovery} on independent natural-video content. Improving BER without improving that application-level endpoint is useful diagnostic evidence, but insufficient for the stronger practical claim.
+
+\section{Discussion, Limitations, and Next Experiments}
+\subsection{Interpreting the causal comparisons}
+The synthetic experiment is a $2\times2$ ablation with two factors: bit placement and decoder. A-to-C and B-to-D comparisons change only the decoder applied to a fixed stego video, offering especially interpretable matched comparisons. A-to-B and C-to-D change where bits are embedded; the altered pixel-domain image is then compressed again, so the evaluation includes interactions between placement, frame content, and HEVC decisions. The observed gains of confidence weighting are consistent with use of additional lattice-distance information, but may be scene- or parameter-specific. The frame-diverse schedule does not explicitly estimate frame reliability, and simply forcing copies into distinct frames cannot guarantee they encounter distinct distortion mechanisms.
+
+\subsection{Robustness is not secrecy or authentication}
+The experiments do not evaluate cropping, frame drops, reordering, temporal resampling, multi-generation transcoding, key search, or active steganalysis. The extractor is not fully blind: it needs the payload size, codec-decoded frame alignment, and secret placement key. Nor is key-derived pseudorandom placement equivalent to encryption: it does not provide semantic secrecy if the hidden bits are discovered. CRC-32 helps detect accidental corruption but is not a cryptographic message-authentication code; an adversary can potentially modify an unkeyed CRC consistently with modified data. Claims of \emph{security}, \emph{invisibility}, \emph{robustness}, and \emph{novelty} must therefore be evaluated separately.
+
+\subsection{Validation protocol needed for a publishable novelty claim}
+A follow-up study should freeze the code and design parameters, then evaluate A--D on independent natural-video content spanning static scenes, textured scenes, camera motion, and object motion. The source files and permission to redistribute them should be recorded. Use at least two source resolutions, multiple HEVC CRFs (including 25, 28, and 31), multiple independent messages, and a held-out split for any chosen step size or confidence mapping. The two decoders must reuse exactly the same compressed files, and paired per-video BER and exact-success rates should be reported rather than only pooled averages. Bootstrap uncertainty should be computed at the video level, recognizing that seeds on a shared source are correlated.
+
+Further work could compare confidence sums against calibrated likelihood ratios learned \emph{only} on training sequences; compare random/frame-diverse placement with equal-distortion and equal-bitrate controls; measure frame-wise burst-error structure; and test forward-error-correcting codes at matched physical carrier budgets. Visual evaluation should include PSNR, SSIM, temporal flicker, and side-by-side inspection. Security-oriented work would require explicit steganalysis with separate training and test videos. To approach blind recovery, a synchronizing header or robust pilot with explicit overhead and its own ablation is necessary. None of these unperformed experiments is presented as a completed result.
+
+\section{Conclusion}
+This expanded research study documents a fixed-site keyed DCT--QIM reference method and two implemented extensions: frame-diverse placement of repetition-coded bits and confidence-weighted QIM decoding. The original natural-video HEVC pilot achieved 0.077\% and 3.009\% useful-message BER at CRFs 25 and 28, with strict exact recovery of 7/9 and 0/9 packets. The separate synthetic development ablation found that confidence decoding lowered measured bit errors at CRF 28 for both placement patterns, while frame diversity did not consistently help and no configuration recovered all message bits at that CRF. These observations provide a falsifiable research direction and a clearer experimental protocol; they do not yet prove a state-of-the-art advantage, covert security, or a fundamentally new QIM algorithm. Robustness claims must be retested on held-out natural video before submission.
+
+\begin{thebibliography}{00}\footnotesize
+\bibitem{chen2001} B. Chen and G. W. Wornell, ``Quantization index modulation: A class of provably good methods for digital watermarking and information embedding,'' \emph{IEEE Trans. Inf. Theory}, vol. 47, no. 4, pp. 1423--1443, May 2001, doi: 10.1109/18.923725.
+\bibitem{cox1997} I. J. Cox, J. Kilian, F. T. Leighton, and T. Shamoon, ``Secure spread spectrum watermarking for multimedia,'' \emph{IEEE Trans. Image Process.}, vol. 6, no. 12, pp. 1673--1687, Dec. 1997, doi: 10.1109/83.650120.
+\bibitem{sullivan2012} G. J. Sullivan, J.-R. Ohm, W.-J. Han, and T. Wiegand, ``Overview of the high efficiency video coding (HEVC) standard,'' \emph{IEEE Trans. Circuits Syst. Video Technol.}, vol. 22, no. 12, pp. 1649--1668, 2012, doi: 10.1109/TCSVT.2012.2221191.
+\bibitem{tew2014} Y. Tew and K. Wong, ``An overview of information hiding in H.264/AVC compressed video,'' \emph{IEEE Trans. Circuits Syst. Video Technol.}, vol. 24, no. 2, pp. 305--319, 2014, doi: 10.1109/TCSVT.2013.2276710.
+\bibitem{lachner2026} V. Lachner and R. B\"ohme, ``A critical survey on video steganography: Trends, pitfalls, and recommendations,'' \emph{ACM Comput. Surv.}, vol. 58, no. 11, 2026, doi: 10.1145/3801971.
+\bibitem{rdh2024} J. Wang and B. Ou, ``Video reversible data hiding: A systematic review,'' \emph{J. Vis. Commun. Image Represent.}, vol. 98, art. 104029, 2024, doi: 10.1016/j.jvcir.2023.104029.
+\bibitem{pevny2010} T. Pevn\'y, T. Filler, and P. Bas, ``Using high-dimensional image models to perform highly undetectable steganography,'' in \emph{Information Hiding}, LNCS, vol. 6387, 2010, doi: 10.1007/978-3-642-16435-4\_13.
+\bibitem{wang2004} Z. Wang, A. C. Bovik, H. R. Sheikh, and E. P. Simoncelli, ``Image quality assessment: From error visibility to structural similarity,'' \emph{IEEE Trans. Image Process.}, vol. 13, no. 4, pp. 600--612, 2004, doi: 10.1109/TIP.2003.819861.
+\end{thebibliography}
+\end{document}
